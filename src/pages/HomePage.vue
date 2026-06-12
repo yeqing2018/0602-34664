@@ -1,13 +1,18 @@
 <script setup lang="ts">
-import { ref, onMounted, onUnmounted, watch } from 'vue';
+import { ref, onMounted, onUnmounted, watch, computed } from 'vue';
 import StartScreen from '@/components/StartScreen.vue';
 import EndScreen from '@/components/EndScreen.vue';
 import GameHUD from '@/components/GameHUD.vue';
+import TrophyRoom from '@/components/TrophyRoom.vue';
+import MapSelect from '@/components/MapSelect.vue';
+import EquipmentPanel from '@/components/EquipmentPanel.vue';
+import JournalView from '@/components/JournalView.vue';
+import TournamentView from '@/components/TournamentView.vue';
 import { SceneManager } from '@/game/SceneManager';
 import { useGameStore } from '@/composables/useGameStore';
 import { useInput } from '@/composables/useInput';
-import { GAME_CONFIG } from '@/config/gameConfig';
-import type { HitPart } from '@/types/game';
+import { GAME_CONFIG, WEAPON_CONFIGS, CAMO_CONFIGS } from '@/config/gameConfig';
+import type { HitPart, WeaponType, CamoType } from '@/types/game';
 import type { Prey } from '@/game/Prey';
 
 const gameStore = useGameStore();
@@ -19,9 +24,17 @@ let lastTime = 0;
 let gameLoopId: number | null = null;
 let windTimerId: number | null = null;
 let mouseDownTime = 0;
+const showEquipmentPanel = ref(false);
 
 const windRef = { current: gameStore.wind };
 const sneakRef = { current: gameStore.isSneaking };
+
+const weaponList = computed<WeaponType[]>(() =>
+  WEAPON_CONFIGS.map((w) => w.type)
+);
+const camoList = computed<CamoType[]>(() =>
+  CAMO_CONFIGS.map((c) => c.type)
+);
 
 watch(
   () => gameStore.wind,
@@ -35,6 +48,13 @@ watch(
   () => gameStore.isSneaking,
   (newSneak) => {
     sneakRef.current = newSneak;
+  }
+);
+
+watch(
+  () => gameStore.equipment.binocularsActive,
+  (active) => {
+    sceneManager?.toggleBinoculars();
   }
 );
 
@@ -60,7 +80,9 @@ function initScene() {
       },
     },
     windRef,
-    sneakRef
+    sneakRef,
+    gameStore.currentMap,
+    gameStore.currentSeason
   );
 
   sceneManager.getCanvas().addEventListener('click', () => {
@@ -70,7 +92,18 @@ function initScene() {
   });
 }
 
+function syncEquipment() {
+  if (!sceneManager) return;
+  sceneManager.switchWeapon(gameStore.equipment.currentWeapon);
+  sceneManager.switchCamo(gameStore.equipment.currentCamo);
+}
+
 function startGame() {
+  if (sceneManager) {
+    sceneManager.setMap(gameStore.currentMap);
+    sceneManager.setSeason(gameStore.currentSeason);
+  }
+  syncEquipment();
   gameStore.startGame();
   sceneManager?.reset();
   sceneManager?.start();
@@ -98,6 +131,69 @@ function returnToMenu() {
   sceneManager?.reset();
   gameStore.resetToMenu();
   input.exitPointerLock();
+  showEquipmentPanel.value = false;
+}
+
+function handleKeyDown(e: KeyboardEvent) {
+  if (gameStore.phase !== 'playing') return;
+
+  if (e.code === 'Digit1') {
+    const weapon = weaponList.value[0];
+    if (weapon && gameStore.switchWeapon(weapon)) {
+      sceneManager?.switchWeapon(weapon);
+    }
+  } else if (e.code === 'Digit2') {
+    const weapon = weaponList.value[1];
+    if (weapon && gameStore.switchWeapon(weapon)) {
+      sceneManager?.switchWeapon(weapon);
+    }
+  } else if (e.code === 'Digit3') {
+    const weapon = weaponList.value[2];
+    if (weapon && gameStore.switchWeapon(weapon)) {
+      sceneManager?.switchWeapon(weapon);
+    }
+  } else if (e.code === 'Digit4') {
+    const weapon = weaponList.value[3];
+    if (weapon && gameStore.switchWeapon(weapon)) {
+      sceneManager?.switchWeapon(weapon);
+    }
+  } else if (e.code === 'Digit5') {
+    const camo = camoList.value[0];
+    if (camo && gameStore.switchCamo(camo)) {
+      sceneManager?.switchCamo(camo);
+    }
+  } else if (e.code === 'Digit6') {
+    const camo = camoList.value[1];
+    if (camo && gameStore.switchCamo(camo)) {
+      sceneManager?.switchCamo(camo);
+    }
+  } else if (e.code === 'Digit7') {
+    const camo = camoList.value[2];
+    if (camo && gameStore.switchCamo(camo)) {
+      sceneManager?.switchCamo(camo);
+    }
+  } else if (e.code === 'Digit8') {
+    const camo = camoList.value[3];
+    if (camo && gameStore.switchCamo(camo)) {
+      sceneManager?.switchCamo(camo);
+    }
+  } else if (e.code === 'KeyB') {
+    gameStore.toggleBinoculars();
+  } else if (e.code === 'KeyF') {
+    const baits = gameStore.equipment.equippedBaits;
+    if (baits.length > 0) {
+      const bait = baits[0];
+      if (bait && bait !== 'none') {
+        sceneManager?.placeBait(bait);
+      }
+    }
+  } else if (e.code === 'KeyV') {
+    showEquipmentPanel.value = !showEquipmentPanel.value;
+  } else if (e.code === 'Escape') {
+    if (showEquipmentPanel.value) {
+      showEquipmentPanel.value = false;
+    }
+  }
 }
 
 function startGameLoop() {
@@ -189,11 +285,13 @@ function stopWindTimer() {
 
 onMounted(() => {
   initScene();
+  window.addEventListener('keydown', handleKeyDown);
 });
 
 onUnmounted(() => {
   stopGameLoop();
   stopWindTimer();
+  window.removeEventListener('keydown', handleKeyDown);
   sceneManager?.dispose();
 });
 </script>
@@ -204,7 +302,31 @@ onUnmounted(() => {
 
     <StartScreen v-if="gameStore.phase === 'menu'" @start="startGame" />
 
-    <GameHUD v-if="gameStore.phase === 'playing'" />
+    <MapSelect
+      v-if="gameStore.phase === 'mapSelect'"
+      @back="gameStore.resetToMenu()"
+      @start="startGame"
+    />
+
+    <TrophyRoom
+      v-if="gameStore.phase === 'trophy'"
+      @back="gameStore.resetToMenu()"
+    />
+
+    <JournalView
+      v-if="gameStore.phase === 'journal'"
+      @back="gameStore.resetToMenu()"
+    />
+
+    <TournamentView
+      v-if="gameStore.phase === 'tournament'"
+      @back="gameStore.resetToMenu()"
+    />
+
+    <template v-if="gameStore.phase === 'playing'">
+      <GameHUD />
+      <EquipmentPanel v-if="showEquipmentPanel" />
+    </template>
 
     <EndScreen
       v-if="gameStore.phase === 'ended'"
@@ -247,6 +369,7 @@ onUnmounted(() => {
   letter-spacing: 2px;
   pointer-events: none;
   animation: pulseHint 1.5s ease-in-out infinite;
+  z-index: 200;
 }
 
 @keyframes pulseHint {

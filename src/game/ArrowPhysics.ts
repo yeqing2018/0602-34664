@@ -214,8 +214,14 @@ export class ArrowPhysics {
     this.preySystem = preySystem;
   }
 
-  fireArrow(position: THREE.Vector3, direction: THREE.Vector3, chargeLevel: number): Arrow {
-    const speed = GAME_CONFIG.MIN_ARROW_SPEED + (GAME_CONFIG.MAX_ARROW_SPEED - GAME_CONFIG.MIN_ARROW_SPEED) * chargeLevel;
+  fireArrow(
+    position: THREE.Vector3,
+    direction: THREE.Vector3,
+    chargeLevel: number,
+    minSpeed: number = GAME_CONFIG.MIN_ARROW_SPEED,
+    maxSpeed: number = GAME_CONFIG.MAX_ARROW_SPEED
+  ): Arrow {
+    const speed = minSpeed + (maxSpeed - minSpeed) * chargeLevel;
     const arrow = new Arrow(position, direction, speed);
     this.arrows.push(arrow);
     this.scene.add(arrow.mesh);
