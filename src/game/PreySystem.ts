@@ -55,6 +55,7 @@ export class PreySystem {
     isPlayerSneaking: boolean
   ): Array<{ position: THREE.Vector3 }> {
     const newBloodSpots: Array<{ position: THREE.Vector3 }> = [];
+    const now = performance.now();
 
     this.spawnTimer += deltaTime * 1000;
     if (this.spawnTimer >= GAME_CONFIG.SPAWN_INTERVAL) {
@@ -62,15 +63,22 @@ export class PreySystem {
       this.spawnPrey();
     }
 
+    const preyToRemove: Prey[] = [];
+
     this.preyList = this.preyList.filter((prey) => {
       const result = prey.update(deltaTime, playerPosition, playerNoiseLevel, isPlayerSneaking);
       if (result.shouldBleed && result.bleedPosition) {
         newBloodSpots.push({ position: result.bleedPosition });
       }
-      if (!prey.isAlive() && prey.state === 'dead') {
-        return true;
+      if (prey.shouldCleanup(now)) {
+        preyToRemove.push(prey);
+        return false;
       }
       return true;
+    });
+
+    preyToRemove.forEach((prey) => {
+      this.scene.remove(prey.mesh);
     });
 
     return newBloodSpots;
@@ -151,8 +159,9 @@ export class PreySystem {
   }
 
   removeDeadPrey() {
+    const now = performance.now();
     this.preyList = this.preyList.filter((prey) => {
-      if (!prey.isAlive()) {
+      if (prey.shouldCleanup(now)) {
         this.scene.remove(prey.mesh);
         return false;
       }

@@ -18,12 +18,14 @@ export class Prey {
   mesh: THREE.Group;
   position: THREE.Vector3;
   targetPosition: THREE.Vector3;
+  deadAt: number | null;
   private stateTimer: number;
   private isWounded: boolean;
   private terrain: TerrainGenerator;
   private lastBleedTime: number;
   private headMesh: THREE.Mesh | null;
   private bodyMesh: THREE.Mesh | null;
+  private static readonly DEAD_CLEANUP_DELAY_MS = 5000;
 
   constructor(type: PreyType, position: THREE.Vector3, terrain: TerrainGenerator) {
     const config = PREY_CONFIGS.find((c) => c.type === type)!;
@@ -40,6 +42,7 @@ export class Prey {
     this.state = 'idle';
     this.position = position.clone();
     this.targetPosition = position.clone();
+    this.deadAt = null;
     this.stateTimer = 0;
     this.isWounded = false;
     this.terrain = terrain;
@@ -127,8 +130,12 @@ export class Prey {
     playerNoiseLevel: number,
     isPlayerSneaking: boolean
   ): { shouldBleed: boolean; bleedPosition: THREE.Vector3 | null } {
-    if (this.state === 'dead') {
-      return { shouldBleed: false, bleedPosition: null };
+    let bleedResult = { shouldBleed: false, bleedPosition: null as THREE.Vector3 | null };
+    let currentState: PreyState = this.state;
+
+    if (currentState === 'dead') {
+      this.applyDeadPose();
+      return bleedResult;
     }
 
     this.stateTimer += deltaTime;
@@ -136,18 +143,16 @@ export class Prey {
     const distanceToPlayer = this.position.distanceTo(playerPosition);
     const effectiveAlertDistance = this.alertDistance * (isPlayerSneaking ? GAME_CONFIG.SNEAK_ALERT_MULTIPLIER : 1) * playerNoiseLevel;
 
-    if (this.state !== 'flee' && this.state !== 'wounded' && distanceToPlayer < this.fleeDistance) {
+    if (currentState !== 'flee' && currentState !== 'wounded' && distanceToPlayer < this.fleeDistance) {
       this.state = 'flee';
       this.stateTimer = 0;
       this.setFleeTarget(playerPosition);
-    } else if (this.state !== 'flee' && this.state !== 'wounded' && distanceToPlayer < effectiveAlertDistance) {
+    } else if (currentState !== 'flee' && currentState !== 'wounded' && distanceToPlayer < effectiveAlertDistance) {
       if (this.state !== 'alert') {
         this.state = 'alert';
         this.stateTimer = 0;
       }
     }
-
-    let bleedResult = { shouldBleed: false, bleedPosition: null as THREE.Vector3 | null };
 
     switch (this.state) {
       case 'idle':
@@ -170,11 +175,15 @@ export class Prey {
     this.mesh.position.copy(this.position);
 
     if (this.state === 'dead') {
-      this.mesh.rotation.z = Math.PI / 2;
-      this.mesh.position.y -= 0.3;
+      this.applyDeadPose();
     }
 
     return bleedResult;
+  }
+
+  private applyDeadPose() {
+    this.mesh.rotation.z = Math.PI / 2;
+    this.mesh.position.y -= 0.3;
   }
 
   private updateIdle(deltaTime: number) {
@@ -230,6 +239,7 @@ export class Prey {
   private updateWounded(deltaTime: number) {
     if (this.health <= 0) {
       this.state = 'dead';
+      this.deadAt = performance.now();
       return;
     }
 
@@ -348,6 +358,7 @@ export class Prey {
 
     if (this.health <= 0) {
       this.state = 'dead';
+      this.deadAt = performance.now();
     } else {
       this.state = 'wounded';
       this.isWounded = true;
@@ -363,5 +374,10 @@ export class Prey {
 
   getWounded(): boolean {
     return this.isWounded;
+  }
+
+  shouldCleanup(now: number): boolean {
+    if (this.state !== 'dead' || this.deadAt === null) return false;
+    return now - this.deadAt >= Prey.DEAD_CLEANUP_DELAY_MS;
   }
 }
